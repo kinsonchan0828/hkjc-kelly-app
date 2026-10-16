@@ -47,6 +47,7 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
     top_2_sum = p1 + p2
     top_3_sum = p1 + p2 + p3
     
+    gap_1_2 = p1 - p2
     gap_2_3 = p2 - p3
     gap_3_4 = p3 - p4
 
@@ -81,6 +82,16 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
                 1.15,   # +15% EV floor required
                 "red"
             )
+
+    # NEW: Single-Dominant Win Pool Opportunity Check (Top 1 has high win% & big gap, but rest of field is wide-open)
+    if (p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0):
+        return (
+            1, 
+            "🎯 Tier 1 Win / Fragmented Quinella: Single-Dominant Win Opportunity (Top 1 Gap Separation)", 
+            0.05,   # 5.0% max stake cap
+            1.05,   # +5% EV floor
+            "blue"
+        )
 
     # Standard Class 4 or Above Tier Logic
     # Tier 1: Dominant 2-Horse Core
@@ -215,11 +226,11 @@ st.session_state.bankroll = bankroll
 st.sidebar.markdown("""
 ---
 **Active Engine Rules:**
-* 🏷️ **Tier Classification:** Gap-Adjusted Tiers 1–4 Engine.
-* ⚡ **Class 5 Override:** Active (P1 ≥ 50% → Tier 1 Override).
-* 🧠 **Quinella Engine:** Henery Power Discount (Auto-Track $\\theta$).
-* 🛡️ **Dynamic Stake Cap:** Scaled by Tier Confidence (1.5% to 5.0%).
-* 💵 **HKJC Unit Rule:** Stakes rounded to nearest HK$10.
+- 🏷️ **Tier Classification:** Gap-Adjusted Tiers 1–4 Engine.
+- ⚡ **Class 5 Override:** Active (P1 ≥ 50% → Tier 1 Override).
+- 🧠 **Quinella Engine:** Henery Power Discount (Auto-Track $\\theta$).
+- 🛡️ **Dynamic Stake Cap:** Scaled by Tier Confidence (1.5% to 5.0%).
+- 💵 **HKJC Unit Rule:** Stakes rounded to nearest HK$10.
 """)
 
 # ==============================================================================
@@ -290,7 +301,7 @@ if data_df is not None and not data_df.empty:
     st.markdown(f"### {tier_title}")
     
     col_stat1, col_stat2, col_stat3 = st.columns(3)
-    col_stat1.metric("Track Calibration", f"\\theta = {active_theta}", help=track_label)
+    col_stat1.metric("Track Calibration", f"θ = {active_theta}", help=track_label)
     col_stat2.metric("Suggested Stake Cap", f"${suggested_tier_stake_cap:.2f} ({tier_max_stake_pct*100:.1f}%)")
     col_stat3.metric("Required EV Price Floor", f"+{(ev_multiplier - 1.0)*100:.0f}% EV")
 
@@ -396,7 +407,7 @@ if data_df is not None and not data_df.empty:
         # --- Sub-Section B: Henery Quinella Combinations ---
         selected_q_bets = []
         with col_q_sec:
-            st.subheader(f"🔄 Henery Quinella Combinations (\\theta = {active_theta})")
+            st.subheader(f"🔄 Henery Quinella Combinations (θ = {active_theta})")
             contender_nos = sorted(contenders['Horse No'].tolist())
             
             if len(contender_nos) < 2:
