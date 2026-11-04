@@ -51,12 +51,26 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
     gap_2_3 = p2 - p3
     gap_3_4 = p3 - p4
 
-    # Check for Class 5 / Griffin / Maiden
+   # Check for Class 5 / Griffin / Maiden
     is_class_5_or_griffin = any(k in text_upper for k in [
         'C5', 'CLASS 5', 'CLASS5', 'GRIFFIN', 'MAIDEN', 'RATING 40-0', 'RESTRICTED'
     ])
+
+    # =========================================================================
+    # 1. UNIVERSAL OVERRIDE: Single-Dominant Win Pool Opportunity (All Classes)
+    # =========================================================================
+    if (p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0):
+        return (
+            1, 
+            "🎯 Tier 1 Win / Fragmented Quinella: Single-Dominant Win Opportunity (Top 1 Gap Separation)", 
+            0.05,   # 5.0% max stake cap
+            1.05,   # +5% EV floor
+            "blue"
+        )
     
-    # Class 5 Standout Overrides
+    # =========================================================================
+    # 2. CLASS 5 / GRIFFIN OVERRIDES
+    # =========================================================================
     if is_class_5_or_griffin:
         if p1 >= 50.0:
             return (
@@ -74,6 +88,14 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
                 1.05,   # +5% EV floor
                 "blue"
             )
+        elif p1 >= 22.0 and gap_1_2 >= 8.0:
+            return (
+                2, 
+                "🥈 Tier 2: Class 5 Separated Favorite (Top Pick ≥ 22% with Clear Gap — Moderate Confidence)", 
+                0.04,   # 4.0% max stake cap
+                1.05,   # +5% EV floor
+                "blue"
+            )
         else:
             return (
                 4, 
@@ -83,17 +105,9 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
                 "red"
             )
 
-    # NEW: Single-Dominant Win Pool Opportunity Check (Top 1 has high win% & big gap, but rest of field is wide-open)
-    if (p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0):
-        return (
-            1, 
-            "🎯 Tier 1 Win / Fragmented Quinella: Single-Dominant Win Opportunity (Top 1 Gap Separation)", 
-            0.05,   # 5.0% max stake cap
-            1.05,   # +5% EV floor
-            "blue"
-        )
-
-    # Standard Class 4 or Above Tier Logic
+    # =========================================================================
+    # 3. STANDARD CLASS 4 OR ABOVE TIER LOGIC
+    # =========================================================================
     # Tier 1: Dominant 2-Horse Core
     if (top_2_sum >= 45.0) or (p1 >= 28.0) or (top_2_sum >= 42.0 and gap_2_3 >= 7.0):
         return (
