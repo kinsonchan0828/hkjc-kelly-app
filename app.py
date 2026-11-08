@@ -32,7 +32,7 @@ def detect_track_theta(race_info_text: str):
 def classify_race_tier(race_details_text: str, df: pd.DataFrame):
     """
     Classifies race into Tiers 1-4 based on Class, Probability Concentration,
-    and Dominance Gap between runners, with Class 5 Standout Override.
+    and Dominance Gap between runners, with Class 5 Standout Overrides.
     Returns: (tier_num, tier_title, recommended_max_stake_pct, ev_multiplier, badge_color)
     """
     text_upper = race_details_text.upper()
@@ -51,7 +51,7 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
     gap_2_3 = p2 - p3
     gap_3_4 = p3 - p4
 
-   # Check for Class 5 / Griffin / Maiden
+    # Check for Class 5 / Griffin / Maiden
     is_class_5_or_griffin = any(k in text_upper for k in [
         'C5', 'CLASS 5', 'CLASS5', 'GRIFFIN', 'MAIDEN', 'RATING 40-0', 'RESTRICTED'
     ])
@@ -241,7 +241,8 @@ st.sidebar.markdown("""
 ---
 **Active Engine Rules:**
 - 🏷️ **Tier Classification:** Gap-Adjusted Tiers 1–4 Engine.
-- ⚡ **Class 5 Override:** Active (P1 ≥ 50% → Tier 1 Override).
+- ⚡ **Class 5 Override:** Active (P1 ≥ 50% → Tier 1, P1 ≥ 22% & Gap ≥ 8% → Tier 2).
+- 🎯 **Single-Dominant Override:** Active (P1 ≥ 24% & Gap ≥ 12% → Tier 1 Win, Quinella Auto-Banned).
 - 🧠 **Quinella Engine:** Henery Power Discount (Auto-Track $\\theta$).
 - 🛡️ **Dynamic Stake Cap:** Scaled by Tier Confidence (1.5% to 5.0%).
 - 💵 **HKJC Unit Rule:** Stakes rounded to nearest HK$10.
@@ -310,6 +311,9 @@ if data_df is not None and not data_df.empty:
     # Tier Classification Engine
     tier_num, tier_title, tier_max_stake_pct, ev_multiplier, badge_color = classify_race_tier(selected_race_details, data_df)
     suggested_tier_stake_cap = float(bankroll * tier_max_stake_pct)
+    
+    # Check if Single-Dominant Win Opportunity triggered
+    is_single_dominant_win = "Single-Dominant Win Opportunity" in tier_title
 
     # Status Banners
     st.markdown(f"### {tier_title}")
@@ -390,8 +394,14 @@ if data_df is not None and not data_df.empty:
         selected_win_bets = []
         with col_win_sec:
             st.subheader("🎯 Win Bets")
+            if is_single_dominant_win:
+                st.success("🎯 **Single-Dominant Mode:** Quinellas auto-banned. Win table restricted to the Top 1 standout horse only.")
+            
             win_selection_data = []
-            for _, row in contenders.iterrows():
+            # If Single-Dominant Win, show ONLY the top 1 horse with highest win%
+            target_contenders = contenders.nlargest(1, 'Model Win %') if is_single_dominant_win else contenders
+            
+            for _, row in target_contenders.iterrows():
                 win_selection_data.append({
                     'Select': False,
                     'Horse No': int(row['Horse No']),
@@ -422,45 +432,49 @@ if data_df is not None and not data_df.empty:
         selected_q_bets = []
         with col_q_sec:
             st.subheader(f"🔄 Henery Quinella Combinations (θ = {active_theta})")
-            contender_nos = sorted(contenders['Horse No'].tolist())
             
-            if len(contender_nos) < 2:
-                st.info("Keep at least 2 horses checked in the Audit table above to enable Quinella combinations.")
+            if is_single_dominant_win:
+                st.error("🚫 **Quinella Pool Auto-Banned:** Disabled for Single-Dominant Win races to maintain strict Win-pool focus.")
             else:
-                q_selection_data = []
-                for h1, h2 in itertools.combinations(contender_nos, 2):
-                    q_key = f"{min(h1, h2)}-{max(h1, h2)}"
-                    prob_q = full_q_probs.get(q_key, 0.0)
+                contender_nos = sorted(contenders['Horse No'].tolist())
+                
+                if len(contender_nos) < 2:
+                    st.info("Keep at least 2 horses checked in the Audit table above to enable Quinella combinations.")
+                else:
+                    q_selection_data = []
+                    for h1, h2 in itertools.combinations(contender_nos, 2):
+                        q_key = f"{min(h1, h2)}-{max(h1, h2)}"
+                        prob_q = full_q_probs.get(q_key, 0.0)
+                        
+                        fair_q_odds = round(1.0 / prob_q, 2) if prob_q > 0 else 999.0
+                        min_q_odds = round(ev_multiplier / prob_q, 2) if prob_q > 0 else 999.0
+                        
+                        q_selection_data.append({
+                            'Select': False,
+                            'Combo': f"Q {q_key}",
+                            'Henery Q %': round(prob_q * 100.0, 2),
+                            'Fair Odds': fair_q_odds,
+                            'Min Odds (EV Floor)': min_q_odds
+                        })
                     
-                    fair_q_odds = round(1.0 / prob_q, 2) if prob_q > 0 else 999.0
-                    min_q_odds = round(ev_multiplier / prob_q, 2) if prob_q > 0 else 999.0
+                    q_sel_df = pd.DataFrame(q_selection_data)
                     
-                    q_selection_data.append({
-                        'Select': False,
-                        'Combo': f"Q {q_key}",
-                        'Henery Q %': round(prob_q * 100.0, 2),
-                        'Fair Odds': fair_q_odds,
-                        'Min Odds (EV Floor)': min_q_odds
-                    })
-                
-                q_sel_df = pd.DataFrame(q_selection_data)
-                
-                edited_q_sel = st.data_editor(
-                    q_sel_df,
-                    disabled=['Combo', 'Henery Q %', 'Fair Odds', 'Min Odds (EV Floor)'],
-                    hide_index=True,
-                    key="q_bet_selector",
-                    use_container_width=True
-                )
-                
-                for _, row in edited_q_sel[edited_q_sel['Select'] == True].iterrows():
-                    selected_q_bets.append({
-                        'Bet Code': row['Combo'],
-                        'Bet Type': 'Quinella',
-                        'Label': row['Combo'],
-                        'Model %': row['Henery Q %'],
-                        'Min Odds (EV Floor)': row['Min Odds (EV Floor)']
-                    })
+                    edited_q_sel = st.data_editor(
+                        q_sel_df,
+                        disabled=['Combo', 'Henery Q %', 'Fair Odds', 'Min Odds (EV Floor)'],
+                        hide_index=True,
+                        key="q_bet_selector",
+                        use_container_width=True
+                    )
+                    
+                    for _, row in edited_q_sel[edited_q_sel['Select'] == True].iterrows():
+                        selected_q_bets.append({
+                            'Bet Code': row['Combo'],
+                            'Bet Type': 'Quinella',
+                            'Label': row['Combo'],
+                            'Model %': row['Henery Q %'],
+                            'Min Odds (EV Floor)': row['Min Odds (EV Floor)']
+                        })
 
         active_portfolio = selected_win_bets + selected_q_bets
 
