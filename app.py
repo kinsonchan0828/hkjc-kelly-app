@@ -56,10 +56,10 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
         'C5', 'CLASS 5', 'CLASS5', 'GRIFFIN', 'MAIDEN', 'RATING 40-0', 'RESTRICTED'
     ])
 
-    # =========================================================================
+ # =========================================================================
     # 1. UNIVERSAL OVERRIDE: Single-Dominant Win Pool Opportunity (All Classes)
     # =========================================================================
-    if (p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0):
+    if ((p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0)) or (p1 >= 45.0 and gap_1_2 >= 25.0):
         return (
             1, 
             "🎯 Tier 1 Win / Fragmented Quinella: Single-Dominant Win Opportunity (Top 1 Gap Separation)", 
