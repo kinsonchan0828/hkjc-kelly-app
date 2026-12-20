@@ -56,7 +56,7 @@ def classify_race_tier(race_details_text: str, df: pd.DataFrame):
         'C5', 'CLASS 5', 'CLASS5', 'GRIFFIN', 'MAIDEN', 'RATING 40-0', 'RESTRICTED'
     ])
 
- # =========================================================================
+    # =========================================================================
     # 1. UNIVERSAL OVERRIDE: Single-Dominant Win Pool Opportunity (All Classes)
     # =========================================================================
     if ((p1 >= 24.0) and (gap_1_2 >= 12.0) and (top_2_sum < 40.0)) or (p1 >= 45.0 and gap_1_2 >= 25.0):
@@ -242,9 +242,10 @@ st.sidebar.markdown("""
 **Active Engine Rules:**
 - 🏷️ **Tier Classification:** Gap-Adjusted Tiers 1–4 Engine.
 - ⚡ **Class 5 Override:** Active (P1 ≥ 50% → Tier 1, P1 ≥ 22% & Gap ≥ 8% → Tier 2).
-- 🎯 **Single-Dominant Override:** Active (P1 ≥ 24% & Gap ≥ 12% → Tier 1 Win, Quinella Auto-Banned).
+- 🎯 **Single-Dominant Override:** Active (P1 ≥ 24% & Gap ≥ 12% & Top2 < 40%, OR P1 ≥ 45% & Gap ≥ 25% → Tier 1 Win, Quinella Auto-Banned).
 - 🧠 **Quinella Engine:** Henery Power Discount (Auto-Track $\\theta$).
-- 🛡️ **Dynamic Stake Cap:** Scaled by Tier Confidence (1.5% to 5.0%).
+- 🛡️ **Dynamic Tier Cap:** 1.5% to 5.0% by Race Confidence.
+- ⚖️ **Pool-Volatility Cap:** Win-Only (up to 5.0%) | Hybrid (max 3.5%) | Quinella-Only (max 2.5%).
 - 💵 **HKJC Unit Rule:** Stakes rounded to nearest HK$10.
 """)
 
@@ -320,7 +321,7 @@ if data_df is not None and not data_df.empty:
     
     col_stat1, col_stat2, col_stat3 = st.columns(3)
     col_stat1.metric("Track Calibration", f"θ = {active_theta}", help=track_label)
-    col_stat2.metric("Suggested Stake Cap", f"${suggested_tier_stake_cap:.2f} ({tier_max_stake_pct*100:.1f}%)")
+    col_stat2.metric("Tier Max Stake Cap", f"${suggested_tier_stake_cap:.2f} ({tier_max_stake_pct*100:.1f}%)")
     col_stat3.metric("Required EV Price Floor", f"+{(ev_multiplier - 1.0)*100:.0f}% EV")
 
     if tier_num == 4:
@@ -479,7 +480,7 @@ if data_df is not None and not data_df.empty:
         active_portfolio = selected_win_bets + selected_q_bets
 
 # ==============================================================================
-# STEP 3: Multi-Pool Dutching Engine
+# STEP 3: Multi-Pool Dutching Engine (With Automatic Pool-Cap Sensing)
 # ==============================================================================
         st.divider()
         st.header("3. Live Odds & Multi-Pool Dutching Execution")
@@ -487,6 +488,28 @@ if data_df is not None and not data_df.empty:
         if not active_portfolio:
             st.info("👈 Check boxes in Section 2 to add Win or Henery Quinella bets to your execution portfolio.")
         else:
+            # --- NEW FEATURE: Automatic Pool-Volatility Cap Sensing ---
+            has_win = len(selected_win_bets) > 0
+            has_quin = len(selected_q_bets) > 0
+
+            if has_win and has_quin:
+                pool_mode = "Hybrid (Win + Quinella)"
+                active_cap_pct = min(tier_max_stake_pct, 0.035)   # Max 3.5% for Hybrid
+            elif has_quin:
+                pool_mode = "Quinella-Only"
+                active_cap_pct = min(tier_max_stake_pct, 0.025)   # Max 2.5% for Quinella-Only
+            else:
+                pool_mode = "Win-Only"
+                active_cap_pct = tier_max_stake_pct               # Up to 5.0% for Win-Only
+
+            active_stake_cap = float(bankroll * active_cap_pct)
+
+            st.info(
+                f"⚖️ **Auto Pool-Cap Applied:** **{pool_mode}** detected → "
+                f"Effective Max Stake Cap: **${active_stake_cap:.2f} ({active_cap_pct*100:.1f}%)** "
+                f"*(Tier {tier_num} baseline: {tier_max_stake_pct*100:.1f}%)*"
+            )
+
             st.write(f"Enter **Live Market Odds** for your **{len(active_portfolio)}** chosen bets:")
 
             with st.form("dutching_form"):
@@ -507,12 +530,13 @@ if data_df is not None and not data_df.empty:
                     )
 
                 custom_stake = st.number_input(
-                    f"Target Total Race Stake ($) — Tier Suggested Cap: ${suggested_tier_stake_cap:.2f}",
+                    f"Target Total Race Stake ($) — {pool_mode} Cap: ${active_stake_cap:.2f} ({active_cap_pct*100:.1f}%)",
                     min_value=10.0,
-                    max_value=float(suggested_tier_stake_cap),
-                    value=float(suggested_tier_stake_cap),
+                    max_value=max(10.0, float(active_stake_cap)),
+                    value=max(10.0, float(active_stake_cap)),
                     step=10.0,
-                    help=f"Auto-scaled to {tier_title} max stake cap (${suggested_tier_stake_cap:.2f})."
+                    key=f"stake_{pool_mode}_{round(active_stake_cap, 2)}",
+                    help=f"Auto-scaled to {pool_mode} cap ({active_cap_pct*100:.1f}%) respecting Tier {tier_num} ceiling."
                 )
 
                 calculate_btn = st.form_submit_button("Calculate Portfolio Dutching")
@@ -604,3 +628,4 @@ if data_df is not None and not data_df.empty:
 
                 if any(dutch_df['Live Odds'] < dutch_df['Min Odds (EV Floor)']):
                     st.warning("⚠️ One or more selected bets are below your Minimum Acceptable Odds (EV Floor). Consider unchecking overvalued legs in Section 2.")
+
